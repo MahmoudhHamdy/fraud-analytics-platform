@@ -9,6 +9,7 @@ Overview describes the full dataset. The other three tabs use only the held-out
 test period, because scores on training rows would flatter the model.
 """
 import argparse
+import json
 import os
 import sys
 
@@ -23,6 +24,7 @@ import adapters
 import model
 
 BLUE, ORANGE, GREEN, AMBER, PINK = "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"
+OUT = adapters.ROOT / "outputs"
 RED, INK, MUTED, GRID = "#d64545", "#1a2230", "#5b6675", "#e6eaf0"
 CASES_PER_HOUR = 12
 NAMES = {"ATO": "Account takeover", "MULE": "Money mules", "CARDTEST": "Card testing",
@@ -311,6 +313,70 @@ def create_app(dataset="synthetic", use_cache=True):
                       card("Run configuration", "Enough to reproduce this result.", plain_table(["Setting", "Value"], cfg))],
                      className="two")])
 
+    # ------------------------------------------------------------- rules v model
+    def findings():
+        """Stage 4 and 5 results. They exist only for the synthetic bank, because
+        the rules read features that the Kaggle datasets do not have."""
+        files = ["recall_by_typology", "app_tradeoff", "queue_ordering", "rule_performance"]
+        paths = [OUT / f"{x}.csv" for x in files] + [OUT / "model_metrics.json"]
+        if dataset != "synthetic" or not all(p.exists() for p in paths):
+            return None
+        typ, trade, order, perf = (pd.read_csv(p) for p in paths[:4])
+        m = json.loads(paths[4].read_text(encoding="utf-8"))
+        rules, mod = m["comparison"]["rules"], m["comparison"]["model_same_alerts"]
+        n = f"{rules['alerts']:,.0f}"
+
+        def pair(y, a, b, x_range, fmt, height, **axis):
+            """Two horizontal series; (name, values, colour) each."""
+            fig = go.Figure()
+            for name, vals, col in (b, a):    # drawn bottom-up, so the first ends on top
+                fig.add_bar(y=y, x=vals, name=name, orientation="h", marker_color=col,
+                            text=[fmt(v) for v in vals], textposition="outside", cliponaxis=False,
+                            hovertemplate="%{y}<br>" + name + ": %{text}<extra></extra>")
+            fig.update_layout(barmode="group", bargap=.3, legend_traceorder="reversed")
+            fig.update_yaxes(ticksuffix="  ", autorange="reversed" if axis.pop("flip", False) else None)
+            fig.update_xaxes(range=x_range, **axis)
+            return graph(fig, height)
+
+        share = dict(tickvals=[0, .25, .5, .75, 1], tickformat=".0%")
+        whole = lambda v: f"{v:.0%}"
+        typ = typ.sort_values("value")
+        f1 = pair([nice(i) for i in typ["fraud_type"]], ("Rules", typ["rules_recall"], ORANGE),
+                  ("Model", typ["model_recall"], BLUE), [0, 1.15], whole, 340, **share)
+        t = trade[trade["alerts"].isin([500, 1000, 1500, 2000])][::-1]
+        f2 = pair([f"{a:,} alerts" for a in t["alerts"]], ("APP scams caught", t["app_recall"], PINK),
+                  ("Genuine large purchases stopped", t["life_stop_rate"], AMBER), [0, 1.15], whole, 340, **share)
+        o = order[order["alerts"].isin([100, 250, 500, 1000])][::-1]
+        top = o[["value_by_score", "value_by_expected_loss"]].to_numpy().max()
+        f3 = pair([f"{a:,} reviews" for a in o["alerts"]],
+                  ("By expected loss", o["value_by_expected_loss"], BLUE),
+                  ("By risk score alone", o["value_by_score"], "#9aa5b1"), [0, top * 1.2], money, 340,
+                  tickprefix=cur, tickformat="~s")
+        p = perf.sort_values("precision")
+        f4 = go.Figure(go.Bar(
+            y=[r[4:].replace("_", " ").capitalize() for r in p["rule"]], x=p["precision"], orientation="h",
+            marker_color=BLUE, text=[whole(v) for v in p["precision"]], textposition="outside", cliponaxis=False,
+            customdata=p[["alerts", "reason"]].to_numpy(),
+            hovertemplate="%{customdata[1]}<br>%{customdata[0]:,} alerts, %{text} fraud<extra></extra>"))
+        f4.update_yaxes(ticksuffix="  ")
+        f4.update_xaxes(range=[0, p["precision"].max() * 1.2], tickformat=".0%")
+        sep = m["app_vs_life_purchase"]["roc_auc"]
+        return html.Div([
+            html.Div([
+                tile("Rules recall", whole(rules["recall"]), f"{n} alerts"),
+                tile("Model recall", whole(mod["recall"]), "same number of alerts"),
+                tile("Rules precision", whole(rules["precision"]), "share of alerts that are fraud"),
+                tile("Model precision", whole(mod["precision"]), "share of alerts that are fraud"),
+            ], className="tiles"),
+            html.Div([
+                card("Detection rate by typology", f"Rules and model, both at {n} alerts.", f1),
+                card("Why APP scams resist detection",
+                     f"Catching more scams stops genuine purchases at a similar rate. Asked to tell just these "
+                     f"two apart, a model scores AUC {sep:.2f}, where 0.50 is a coin toss.", f2),
+                card("Fraud value stopped by queue order", "Ranking by money beats ranking by risk score alone.", f3),
+                card("Rule precision", "Share of each rule's flags that are fraud, over all 90 days.", graph(f4, 420)),
+            ], className="two")])
+
     app = Dash(__name__, title="Fraud console", index_string=PAGE)
     notes = [html.Div(n, className="note") for n in full.attrs["notes"]]
     if info["warning"]:
@@ -321,6 +387,7 @@ def create_app(dataset="synthetic", use_cache=True):
         *notes,
         dcc.Tabs(value="overview", children=[
             dcc.Tab(overview(), label="Overview", value="overview"),
+            *([dcc.Tab(extra, label="Rules v model", value="findings")] if (extra := findings()) else []),
             dcc.Tab(queue(), label="Alert queue", value="queue"),
             dcc.Tab(simulator(), label="Threshold simulator", value="simulator"),
             dcc.Tab(model_tab(), label="Model", value="model")])], className="page")

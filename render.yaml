@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: fraud-analytics-platform
+    runtime: python
+    plan: free
+    buildCommand: bash deploy_build.sh
+    # --preload loads the app once before workers start, so a slow free server
+    # cannot hit the worker timeout. One worker keeps memory inside 512 MB.
+    startCommand: gunicorn --chdir dash_app app:server --preload --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.3
+      - key: FRAUD_DATASET
+        value: synthetic

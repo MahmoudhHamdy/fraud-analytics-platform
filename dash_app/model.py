@@ -10,11 +10,9 @@ import json
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.inspection import permutation_importance
-from sklearn.metrics import average_precision_score, roc_auc_score
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import OrdinalEncoder
+
+# scikit-learn is imported inside the functions that train. With cached scores it
+# is never needed, and skipping it halves startup on a small hosted server.
 
 CACHE = Path(__file__).resolve().parents[1] / "data" / "cache"
 SEED, TRAIN_SHARE = 42, .70
@@ -62,6 +60,7 @@ def split(df):
         return train, "time", f"Trained up to {cut:%d %b %Y %H:%M}, tested on everything after.", None
     if y.sum() < 4:
         raise ValueError(f"only {y.sum()} frauds in the dataset; nothing meaningful can be measured")
+    from sklearn.model_selection import train_test_split
     idx, _ = train_test_split(np.arange(len(df)), train_size=TRAIN_SHARE, stratify=y, random_state=SEED)
     train = np.zeros(len(df), bool)
     train[idx] = True
@@ -80,6 +79,11 @@ def score_dataset(df, name, use_cache=True):
             test = df.iloc[saved["row"].to_numpy()].reset_index(drop=True)
             test["score"] = saved["score"].to_numpy()
             return test, info
+
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.inspection import permutation_importance
+    from sklearn.metrics import average_precision_score, roc_auc_score
+    from sklearn.preprocessing import OrdinalEncoder
 
     X = df[features].copy()
     cats = [c for c in features if not pd.api.types.is_numeric_dtype(X[c])]
