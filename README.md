@@ -1,6 +1,8 @@
 # Fraud analytics platform
 
-**[Open the live dashboard](https://mahmoudhhamdy.github.io/fraud-analytics-platform/)** | [Read the investigation report](reports/fraud_investigation_report.md)
+**[Open the live dashboard](https://fraud-analytics-platform.onrender.com/)** (Python, Dash, Plotly) | [Read the investigation report](reports/fraud_investigation_report.md)
+
+The free server sleeps when idle, so the first visit can take a minute or two. A [static version](https://mahmoudhhamdy.github.io/fraud-analytics-platform/) opens instantly.
 
 End-to-end fraud detection for a simulated digital bank: data generation, SQL investigation, a rule engine, a model, a static dashboard and an interactive console.
 
