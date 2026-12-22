@@ -21,6 +21,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 
 import adapters
+import icons
 import model
 
 BLUE, ORANGE, GREEN, AMBER, PINK = "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"
@@ -58,15 +59,48 @@ table.plain{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nu
 .plain td{padding:6px 8px;border-bottom:1px solid #e6eaf0}
 .five{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:900px){.five{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.filters{grid-template-columns:minmax(0,1fr)}}
-</style></head><body>{%app_entry%}<footer>{%config%}{%scripts%}{%renderer%}</footer></body></html>"""
+.ic::before{content:"";display:inline-block;width:1em;height:1em;background:currentColor;flex:none;
+-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.tile{position:relative}.tile .ic{position:absolute;top:12px;right:14px;font-size:19px;line-height:1;color:#257de0}
+.tile .ic.good{color:#00876c}.tile .ic.bad{color:#d64545}.tile span:first-of-type{padding-right:26px}
+.tab.ic{display:flex!important;align-items:center;justify-content:center;gap:8px;padding:16px 8px!important}.tab.ic::before{font-size:17px}
+.insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:14px}
+.insight{display:flex;gap:12px;background:#eaf2fd;border-radius:12px;padding:13px 15px;animation:rise .45s ease-out both}
+.insight:nth-child(2){animation-delay:.08s}.insight:nth-child(3){animation-delay:.16s}.insight:nth-child(4){animation-delay:.24s}
+.insight>.ic{font-size:22px;line-height:1;color:#1c62b5;margin-top:2px}
+.insight b{display:block;font-weight:650;line-height:1.35}.insight div span{display:block;color:#465263;font-size:13.5px;line-height:1.45;margin-top:2px}
+.live .insight{animation:none}
+.play{display:inline-flex;align-items:center;gap:7px;font:inherit;font-size:13.5px;color:#1c62b5;background:#fff;border:1px solid #b9c9dc;
+border-radius:8px;padding:6px 13px;margin:0 0 12px;cursor:pointer}.play:hover{background:#eaf2fd}
+.play:focus-visible{outline:2px solid #257de0;outline-offset:2px}
+.grow-x .bars .point path{animation:growx .65s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:left}
+.grow-y .bars .point path{animation:growy .65s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:bottom}
+.draw .scatterlayer{animation:draw .9s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes growx{from{transform:scaleX(0)}}@keyframes growy{from{transform:scaleY(0)}}
+@keyframes draw{from{clip-path:inset(-10px 100% -10px -10px)}to{clip-path:inset(-10px -10px -10px -10px)}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important}}
+/*icons*/</style></head><body>{%app_entry%}<footer>{%config%}{%scripts%}{%renderer%}</footer></body></html>""".replace("/*icons*/", icons.css())
 
 
 def card(title, sub, *body):
     return html.Div([html.H2(title), html.P(sub, className="sub"), *body], className="card")
 
 
-def tile(label, value, foot=""):
-    return html.Div([html.Span(label), html.B(value), html.Small(foot)], className="tile")
+def icon(name, tone=""):
+    return html.I(className=f"ic i-{name} {tone}".strip(), **{"aria-hidden": "true"})
+
+
+def tile(label, value, foot="", pic=None, tone=""):
+    return html.Div([html.Span(label), html.B(value), html.Small(foot),
+                     *([icon(pic, tone)] if pic else [])], className="tile")
+
+
+def insights(*items):
+    """(icon, headline, explanation) each. The text is always computed from the
+    data on screen, so it cannot drift from the charts below it."""
+    return html.Div([html.Div([icon(i), html.Div([html.B(h), html.Span(t)])], className="insight")
+                     for i, h, t in items], className="insights")
 
 
 def graph(fig, height=300, **kw):
@@ -120,7 +154,28 @@ def create_app(dataset="synthetic", use_cache=True):
             text=[money(x) for x in v["sum"]], textposition="outside", cliponaxis=False,
             customdata=v["size"], hovertemplate="%{y}<br>%{text} across %{customdata:,} cases<extra></extra>"))
         f1.update_yaxes(ticksuffix="  ")
-        f1.update_xaxes(range=[0, v["sum"].max() * 1.2], tickprefix=cur, tickformat="~s")
+        f1.update_xaxes(range=[0, v["sum"].max() * 1.2], tickprefix=cur, tickformat="~s",
+                         nticks=4, tickangle=0)
+        # Replay: the same bars at 13 points in time. The chart rests on the final
+        # total, so anyone who never presses play still sees the full answer.
+        t0, t1 = full["event_time"].min(), full["event_time"].max()
+        stops = pd.date_range(t0, t1, periods=14)[1:]
+        frames, running = [], None
+        for stop in stops:
+            running = fraud[fraud["event_time"] <= stop].groupby(group)["amount"].sum().reindex(v.index, fill_value=0)
+            frames.append(go.Frame(name=f"{stop:%d %b}", data=[go.Bar(
+                x=running, y=[nice(i) for i in v.index], text=[money(x) for x in running])]))
+        f1.frames = frames
+        run = dict(frame=dict(duration=550, redraw=True), transition=dict(duration=350), mode="immediate")
+        f1.update_layout(
+            margin=dict(b=95),
+            updatemenus=[dict(type="buttons", direction="left", showactive=False, x=-.03, y=-.2, xanchor="right", yanchor="top",
+                              pad=dict(t=0, r=0), bgcolor="white", bordercolor="#b9c9dc", font=dict(color="#1c62b5"),
+                              buttons=[dict(label="\u25b6 Replay", method="animate", args=[None, {**run, "fromcurrent": False}])])],
+            sliders=[dict(active=len(stops) - 1, x=0, len=1, y=-.17, yanchor="top", pad=dict(t=0, b=0),
+                          currentvalue=dict(prefix="Total up to ", font=dict(size=13, color=MUTED), xanchor="right"),
+                          ticklen=0, minorticklen=0, font=dict(color="rgba(0,0,0,0)", size=1),
+                          steps=[dict(label=f.name, method="animate", args=[[f.name], run]) for f in frames])])
 
         span = full["event_time"].max() - full["event_time"].min()
         freq, unit = ("D", "day") if span > pd.Timedelta(days=5) else ("h", "hour")
@@ -156,19 +211,35 @@ def create_app(dataset="synthetic", use_cache=True):
         f4.update_xaxes(title="Hour of day", dtick=3)
 
         tot, fv = full["amount"].sum(), fraud["amount"].sum()
+        big, common = v["sum"].idxmax(), v["size"].idxmax()
+        says = [("money", f"{nice(big)}: {v['sum'][big] / fv:.0%} of losses, {v['size'][big] / len(fraud):.0%} of cases",
+                 "Counting cases alone would hide where the money goes.")]
+        if common != big:
+            says.append(("card", f"{nice(common)}: {v['size'][common] / len(fraud):.0%} of cases, {v['sum'][common] / fv:.0%} of losses",
+                         "The most frequent fraud is not the most expensive one."))
+        if d.median() > 0:
+            says.append(("trend", f"The worst {unit} cost {d.max() / d.median():.1f}x a typical one",
+                         f"{money(d.max())} on {d.idxmax():%d %b}, against a median of {money(d.median())}."))
+        late = full["event_time"].dt.hour < 6
+        if late.any() and (~late).any():
+            a, b = full.loc[late, "is_fraud"].mean(), full.loc[~late, "is_fraud"].mean()
+            if b > 0 and a > b:
+                says.append(("moon", f"A payment before 6am is {a / b:.1f}x as likely to be fraud",
+                             f"{a:.1%} are fraud, against {b:.1%} for the rest of the day."))
         return html.Div([
             html.Div([
-                tile("Transactions", f"{len(full):,}", f"{full['event_time'].min():%d %b %Y} to {full['event_time'].max():%d %b %Y}"),
-                tile("Fraud cases", f"{len(fraud):,}", f"{len(fraud) / len(full):.2%} of transactions"),
-                tile("Fraud value", money(fv), f"{fv / tot:.1%} of all value"),
-                tile("Median fraud", f"{cur}{fraud['amount'].median():,.0f}", f"genuine: {cur}{full.loc[full['is_fraud'] == 0, 'amount'].median():,.0f}"),
-                tile("Model PR-AUC", f"{info['pr_auc']:.2f}", f"random guess scores {info['base_rate']:.3f}"),
+                tile("Transactions", f"{len(full):,}", f"{full['event_time'].min():%d %b %Y} to {full['event_time'].max():%d %b %Y}", "card"),
+                tile("Fraud cases", f"{len(fraud):,}", f"{len(fraud) / len(full):.2%} of transactions", "alert"),
+                tile("Fraud value", money(fv), f"{fv / tot:.1%} of all value", "money"),
+                tile("Median fraud", f"{cur}{fraud['amount'].median():,.0f}", f"genuine: {cur}{full.loc[full['is_fraud'] == 0, 'amount'].median():,.0f}", "bars"),
+                tile("Model PR-AUC", f"{info['pr_auc']:.2f}", f"random guess scores {info['base_rate']:.3f}", "target"),
             ], className="tiles"),
+            insights(*says),
             html.Div([
-                card(f"Fraud value by {group_word}", "Where the money goes, not where the cases are.", graph(f1)),
-                card(f"Fraud value per {unit}", "Losses arrive in spikes, so a daily average understates a bad day.", graph(f2)),
-                card("Amount distribution by class", "Each class is shown as a share of itself.", graph(f3)),
-                card("Fraud rate by hour", "A high overnight rate partly reflects how few genuine payments there are then.", graph(f4)),
+                card(f"Fraud value by {group_word}", "Where the money goes, not where the cases are. Press replay to watch the losses build up.", graph(f1, 350)),
+                card(f"Fraud value per {unit}", "Losses arrive in spikes, so a daily average understates a bad day.", graph(f2, 350, className="draw")),
+                card("Amount distribution by class", "Each class is shown as a share of itself.", graph(f3, className="draw")),
+                card("Fraud rate by hour", "A high overnight rate partly reflects how few genuine payments there are then.", graph(f4, className="grow-y")),
             ], className="two")])
 
     # ------------------------------------------------------------- queue
@@ -245,19 +316,30 @@ def create_app(dataset="synthetic", use_cache=True):
         odd = (plain_table(["Feature", "This payment", "Population median", "Std devs from mean", "Percentile"], rows)
                if rows else html.P("No single feature is unusual. The score comes from a combination of ordinary "
                                    "values, so contact the customer before drawing a conclusion."))
-        return html.Div([
+        says = [("money", f"{cur}{r['expected_loss']:,.0f} at risk",
+                 f"A {r['score']:.0%} risk score on a payment of {cur}{r['amount']:,.0f}.")]
+        if has_entity and med and med > 0:
+            says.append(("people", f"{r['amount'] / med:,.1f}x this account's usual payment",
+                         f"Its other payments have a median of {cur}{med:,.0f}."))
+        if rows:
+            says.append(("search", f"Most unusual: {rows[0][0]}",
+                         f"{rows[0][1]} here, against a median of {rows[0][2]} across all payments."))
+        return html.Div([insights(*says), html.Div([
             card(f"Case {r['transaction_id']}", "Transaction and account context.", plain_table(["Field", "Value"], facts)),
             card("What is unusual here", "Features more than 2.5 standard deviations from the population mean.", odd),
-        ], className="two")
+        ], className="two")])
 
     # ------------------------------------------------------------- simulator
     def simulator():
         marks = {v: f"{v}%" for v in (.05, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)}
         return html.Div([
             card("How much can the team review?", "Share of payment volume sent to analysts, highest risk score first.",
+                 html.Button("Play from 0.5% to 10%", id="s-play", className="play ic i-play", n_clicks=0),
+                 dcc.Interval(id="s-tick", interval=1100, disabled=True),
                  dcc.Slider(id="s-pct", min=.05, max=10, step=.05, value=2, marks=marks, updatemode="drag",
                             tooltip={"placement": "bottom", "always_visible": True})),
-            html.Div(id="s-tiles", className="tiles five"),
+            html.Div(id="s-insight", className="live"),
+            html.Div(id="s-tiles", className="tiles five live"),
             html.Div([
                 card("Precision and recall by review volume", "The dashed line marks the current setting.",
                      dcc.Graph(id="s-curve", config={"displayModeBar": False})),
@@ -305,11 +387,21 @@ def create_app(dataset="synthetic", use_cache=True):
                ("PR-AUC", f"{info['pr_auc']:.3f}"), ("ROC-AUC", f"{info['roc_auc']:.3f} (flattering at a low fraud rate)"),
                ("Algorithm", "HistGradientBoostingClassifier"),
                ("Settings", ", ".join(f"{k}={v}" for k, v in info["params"].items()))]
+        half = int(np.argmax(rec >= .5))
+        ninety = int(np.argmax(rec >= .9))
+        says = [("target", f"Half of all fraud is found at {prec[half]:.0%} precision",
+                 f"That takes only {half + 1:,} alerts, the easy half."),
+                ("trend", f"Reaching 90% drops precision to {prec[ninety]:.0%}",
+                 f"It takes {ninety + 1:,} alerts. The last cases are the expensive ones to find.")]
+        if info["importance"]:
+            says.append(("chip", f"Strongest signal: {info['importance'][0]['feature'].replace('_', ' ')}",
+                         f"Shuffling it costs the model {info['importance'][0]['importance']:.3f} of PR-AUC."))
         return html.Div([
-            html.Div([card("Precision-recall curve", "How precision falls as more fraud is caught.", graph(f1, 330)),
-                      card("Score distribution by class", "Where the two lines overlap, the model cannot decide.", graph(f2, 330))],
+            insights(*says),
+            html.Div([card("Precision-recall curve", "How precision falls as more fraud is caught.", graph(f1, 330, className="draw")),
+                      card("Score distribution by class", "Where the two lines overlap, the model cannot decide.", graph(f2, 330, className="draw"))],
                      className="two"),
-            html.Div([card("Permutation importance", "What the model relies on. Correlated features share credit.", graph(f3, 380)),
+            html.Div([card("Permutation importance", "What the model relies on. Correlated features share credit.", graph(f3, 380, className="grow-x")),
                       card("Run configuration", "Enough to reproduce this result.", plain_table(["Setting", "Value"], cfg))],
                      className="two")])
 
@@ -336,7 +428,7 @@ def create_app(dataset="synthetic", use_cache=True):
             fig.update_layout(barmode="group", bargap=.3, legend_traceorder="reversed")
             fig.update_yaxes(ticksuffix="  ", autorange="reversed" if axis.pop("flip", False) else None)
             fig.update_xaxes(range=x_range, **axis)
-            return graph(fig, height)
+            return graph(fig, height, className="grow-x")
 
         share = dict(tickvals=[0, .25, .5, .75, 1], tickformat=".0%")
         whole = lambda v: f"{v:.0%}"
@@ -361,20 +453,33 @@ def create_app(dataset="synthetic", use_cache=True):
         f4.update_yaxes(ticksuffix="  ")
         f4.update_xaxes(range=[0, p["precision"].max() * 1.2], tickformat=".0%")
         sep = m["app_vs_life_purchase"]["roc_auc"]
+        more = mod["frauds_caught"] - rules["frauds_caught"]
+        says = [("shield", f"The model catches {more:,} more frauds for the same work",
+                 f"{mod['frauds_caught']:,} against {rules['frauds_caught']:,}, both from {n} alerts.")]
+        wins = typ[typ["rules_recall"] > typ["model_recall"]]
+        if len(wins):
+            w = wins.iloc[-1]
+            says.append(("people", f"Keep the rules for {nice(w['fraud_type']).lower()}",
+                         f"There the rules catch {w['rules_recall']:.0%} and the model {w['model_recall']:.0%}."))
+        o250 = order[order["alerts"] == 250].iloc[0]
+        says.append(("list", f"Better queue order stops {o250['value_by_expected_loss'] / o250['value_by_score']:.1f}x the money",
+                     f"In 250 reviews: {money(o250['value_by_expected_loss'])} by expected loss, "
+                     f"{money(o250['value_by_score'])} by risk score."))
         return html.Div([
             html.Div([
-                tile("Rules recall", whole(rules["recall"]), f"{n} alerts"),
-                tile("Model recall", whole(mod["recall"]), "same number of alerts"),
-                tile("Rules precision", whole(rules["precision"]), "share of alerts that are fraud"),
-                tile("Model precision", whole(mod["precision"]), "share of alerts that are fraud"),
+                tile("Rules recall", whole(rules["recall"]), f"{n} alerts", "scale"),
+                tile("Model recall", whole(mod["recall"]), "same number of alerts", "chip"),
+                tile("Rules precision", whole(rules["precision"]), "share of alerts that are fraud", "scale"),
+                tile("Model precision", whole(mod["precision"]), "share of alerts that are fraud", "chip"),
             ], className="tiles"),
+            insights(*says),
             html.Div([
                 card("Detection rate by typology", f"Rules and model, both at {n} alerts.", f1),
                 card("Why APP scams resist detection",
                      f"Catching more scams stops genuine purchases at a similar rate. Asked to tell just these "
                      f"two apart, a model scores AUC {sep:.2f}, where 0.50 is a coin toss.", f2),
                 card("Fraud value stopped by queue order", "Ranking by money beats ranking by risk score alone.", f3),
-                card("Rule precision", "Share of each rule's flags that are fraud, over all 90 days.", graph(f4, 420)),
+                card("Rule precision", "Share of each rule's flags that are fraud, over all 90 days.", graph(f4, 420, className="grow-x")),
             ], className="two")])
 
     app = Dash(__name__, title="Fraud console", index_string=PAGE)
@@ -386,11 +491,11 @@ def create_app(dataset="synthetic", use_cache=True):
         html.P(f"{full.attrs['label']}. Queue, simulator and model tabs use the {len(test):,} held-out payments.", className="sub"),
         *notes,
         dcc.Tabs(value="overview", children=[
-            dcc.Tab(overview(), label="Overview", value="overview"),
-            *([dcc.Tab(extra, label="Rules v model", value="findings")] if (extra := findings()) else []),
-            dcc.Tab(queue(), label="Alert queue", value="queue"),
-            dcc.Tab(simulator(), label="Threshold simulator", value="simulator"),
-            dcc.Tab(model_tab(), label="Model", value="model")])], className="page")
+            dcc.Tab(overview(), label="Overview", className="tab ic i-grid", value="overview"),
+            *([dcc.Tab(extra, label="Rules v model", className="tab ic i-scale", value="findings")] if (extra := findings()) else []),
+            dcc.Tab(queue(), label="Alert queue", className="tab ic i-list", value="queue"),
+            dcc.Tab(simulator(), label="Threshold simulator", className="tab ic i-sliders", value="simulator"),
+            dcc.Tab(model_tab(), label="Model", className="tab ic i-chip", value="model")])], className="page")
 
     @app.callback(Output("q-table", "data"), Output("q-count", "children"),
                   Output("q-table", "selected_rows"), Output("q-table", "page_current"),
@@ -431,22 +536,24 @@ def create_app(dataset="synthetic", use_cache=True):
         return case_detail(int(i)) if i is not None else dash.no_update
 
     N = len(ys)
+    type_order = pd.Series(amts[ys == 1]).groupby(grp[ys == 1]).sum().sort_values().index
+    glide = dict(duration=350, easing="cubic-in-out")
     grid = np.unique(np.round(np.linspace(.0005, .10, 200) * N).astype(int).clip(1))
 
-    @app.callback(Output("s-tiles", "children"), Output("s-curve", "figure"),
+    @app.callback(Output("s-tiles", "children"), Output("s-insight", "children"), Output("s-curve", "figure"),
                   Output("s-outcome", "figure"), Output("s-type", "figure"), Input("s-pct", "value"))
     def simulate(p):
         n = max(1, int(round(p / 100 * N)))
         o = model.at_volume(ys, amts, n)
         hours = n / CASES_PER_HOUR
-        tiles = [tile("Alerts raised", f"{n:,}", f"{p:g}% of {N:,} payments"),
-                 tile("Review hours", f"{hours:,.0f}", f"at {CASES_PER_HOUR} cases an hour"),
-                 tile("Precision", f"{o['precision']:.0%}", f"{o['caught']:,} of {n:,} alerts are fraud"),
-                 tile("Recall", f"{o['recall']:.0%}", f"{o['caught']:,} of {o['caught'] + o['missed']:,} frauds"),
-                 tile("False positives", f"{o['false_pos']:,}", "genuine payments stopped"),
-                 tile("Frauds missed", f"{o['missed']:,}"),
-                 tile("Value stopped", money(o["stopped"])), tile("Value still lost", money(o["lost"])),
-                 tile("Score cut-off", f"{ss[n - 1]:.3f}", "lowest score reviewed")]
+        tiles = [tile("Alerts raised", f"{n:,}", f"{p:g}% of {N:,} payments", "alert"),
+                 tile("Review hours", f"{hours:,.0f}", f"at {CASES_PER_HOUR} cases an hour", "clock"),
+                 tile("Precision", f"{o['precision']:.0%}", f"{o['caught']:,} of {n:,} alerts are fraud", "target"),
+                 tile("Recall", f"{o['recall']:.0%}", f"{o['caught']:,} of {o['caught'] + o['missed']:,} frauds", "search"),
+                 tile("False positives", f"{o['false_pos']:,}", "genuine payments stopped", "people"),
+                 tile("Frauds missed", f"{o['missed']:,}", "not in the queue", "missed", "bad"),
+                 tile("Value stopped", money(o["stopped"]), "fraud value in the queue", "caught", "good"), tile("Value still lost", money(o["lost"]), "fraud value not reviewed", "money", "bad"),
+                 tile("Score cut-off", f"{ss[n - 1]:.3f}", "lowest score reviewed", "sliders")]
         x = grid / N
         f1 = go.Figure()
         for vals, name, col, at in ((cum[grid - 1] / grid, "Precision", GREEN, o["precision"]),
@@ -467,11 +574,12 @@ def create_app(dataset="synthetic", use_cache=True):
                               hovertemplate="%{y}: %{x:,}<extra></extra>"))
         f2.update_yaxes(ticksuffix="  ")
         f2.update_xaxes(range=[0, max(vals) * 1.2 or 1], tickformat=",")
-        f2.update_layout(height=310)
+        f2.update_layout(height=310, transition=glide)
 
         fr = ys == 1
         t = pd.DataFrame({"g": grp[fr], "hit": np.arange(N)[fr] < n}).groupby("g")["hit"].agg(["mean", "size", "sum"])
-        t = t.sort_values("mean")
+        # Fixed order, so a moving slider changes bar lengths and never shuffles rows.
+        t = t.reindex(type_order)
         st = [status(v) for v in t["mean"]]
         f3 = go.Figure(go.Bar(y=[nice(i) for i in t.index], x=t["mean"], orientation="h",
                               marker_color=[c for c, _ in st], textposition="outside", cliponaxis=False,
@@ -480,8 +588,34 @@ def create_app(dataset="synthetic", use_cache=True):
                               hovertemplate="%{y}<br>%{customdata[0]:,} of %{customdata[1]:,} caught<extra></extra>"))
         f3.update_yaxes(ticksuffix="  ")
         f3.update_xaxes(range=[0, 1.15], tickvals=[0, .25, .5, .75, 1], tickformat=".0%")
-        f3.update_layout(height=70 + 42 * len(t))
-        return tiles, f1, f2, f3
+        f3.update_layout(height=70 + 42 * len(t), transition=glide)
+
+        step = min(100, N - n)
+        extra = int(cum[n + step - 1] - cum[n - 1])
+        weak = t["mean"].idxmin()
+        says = insights(
+            ("trend", f"The next {step} reviews would find {extra} more fraud{'' if extra == 1 else 's'}",
+             "Compare that with the cost of the extra hours before widening the queue."),
+            ("alert", f"Weakest spot: {nice(weak)}, {t['mean'][weak]:.0%} caught",
+             f"{int(t['size'][weak] - t['sum'][weak]):,} of {int(t['size'][weak]):,} cases get through."),
+            ("clock", f"{money(o['stopped'] / hours)} of fraud stopped per review hour",
+             f"An average over all {hours:,.0f} hours, at {CASES_PER_HOUR} cases an hour."))
+        return tiles, says, f1, f2, f3
+
+    # The sweep runs in the browser: the server only answers each new slider value.
+    app.clientside_callback(
+        """function (clicks, ticks, value, stopped) {
+            const no = window.dash_clientside.no_update;
+            const pressed = window.dash_clientside.callback_context.triggered.some(t => t.prop_id === "s-play.n_clicks");
+            const idle = [true, "Play from 0.5% to 10%", "play ic i-play"], busy = [false, "Pause", "play ic i-pause"];
+            if (pressed) return stopped ? [value >= 10 || value === 2 ? 0.5 : no, ...busy] : [no, ...idle];
+            if (stopped) return [no, no, no, no];
+            const next = Math.min(10, Math.floor(value * 2 + 1) / 2);
+            return next >= 10 ? [10, ...idle] : [next, ...busy];
+        }""",
+        Output("s-pct", "value"), Output("s-tick", "disabled"), Output("s-play", "children"), Output("s-play", "className"),
+        Input("s-play", "n_clicks"), Input("s-tick", "n_intervals"), State("s-pct", "value"), State("s-tick", "disabled"),
+        prevent_initial_call=True)
 
     return app
 
