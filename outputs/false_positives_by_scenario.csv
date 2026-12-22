@@ -1,0 +1,9 @@
+scenario,payments,rules_stopped,model_stopped,rules_rate,model_rate
+everyday,26706,164,25,0.0061,0.0009
+hn_life_purchase,567,49,329,0.0864,0.5802
+hn_micro_burst,543,159,89,0.2928,0.1639
+hn_new_agent,112,102,24,0.9107,0.2143
+hn_payroll,365,10,3,0.0274,0.0082
+hn_remote_help,278,134,49,0.482,0.1763
+hn_traveller,391,124,65,0.3171,0.1662
+hn_treasury,277,1,0,0.0036,0.0

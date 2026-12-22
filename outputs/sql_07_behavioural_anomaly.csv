@@ -1,0 +1,9 @@
+channel_group,profile,sessions,pct_of_sessions,avg_typing_cps,avg_mouse_entropy,avg_duration_s,remote_tool_sessions,fraud_sessions,session_fraud_rate_pct,fraud_value,typologies_seen
+api,robotic (both signals),73,0.08,18.5,0.04,750.0,0,27,36.99,64896.31,"CARDTEST,ATO"
+app or web,robotic (both signals),384,0.42,11.7,0.16,1331.0,164,97,25.26,549791.8,"CARDTEST,ATO,RAT,MULE"
+app or web,fast typing only,2574,2.83,11.0,0.65,511.0,116,72,2.8,503253.68,"MULE,RAT,ATO,APP"
+api,human,1717,1.89,5.3,0.66,483.0,4,45,2.62,161547.22,"MULE,CARDTEST,ATO,APP"
+api,fast typing only,47,0.05,11.0,0.67,391.0,0,1,2.13,4846.16,ATO
+app or web,low mouse entropy only,3908,4.3,5.3,0.2,538.0,244,76,1.94,478779.8,"ATO,RAT,MULE,APP"
+app or web,human,82014,90.31,5.2,0.66,459.0,571,1016,1.24,6361471.46,"MULE,APP,CARDTEST,RAT,ATO"
+api,low mouse entropy only,93,0.1,5.1,0.21,448.0,1,0,0.0,0.0,
