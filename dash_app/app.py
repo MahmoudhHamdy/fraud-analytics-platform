@@ -113,6 +113,11 @@ def plain_table(headers, rows):
                       + [html.Tr([html.Td(c) for c in r]) for r in rows], className="plain")
 
 
+def share_text(v):
+    """Rounding must not claim 100% while a case is still being missed."""
+    return ">99%" if .995 <= v < 1 else f"{v:.0%}"
+
+
 def status(recall):
     """Colour never stands alone: the word goes on the chart as well."""
     if recall >= .80:
@@ -549,7 +554,7 @@ def create_app(dataset="synthetic", use_cache=True):
         tiles = [tile("Alerts raised", f"{n:,}", f"{p:g}% of {N:,} payments", "alert"),
                  tile("Review hours", f"{hours:,.0f}", f"at {CASES_PER_HOUR} cases an hour", "clock"),
                  tile("Precision", f"{o['precision']:.0%}", f"{o['caught']:,} of {n:,} alerts are fraud", "target"),
-                 tile("Recall", f"{o['recall']:.0%}", f"{o['caught']:,} of {o['caught'] + o['missed']:,} frauds", "search"),
+                 tile("Recall", share_text(o["recall"]), f"{o['caught']:,} of {o['caught'] + o['missed']:,} frauds", "search"),
                  tile("False positives", f"{o['false_pos']:,}", "genuine payments stopped", "people"),
                  tile("Frauds missed", f"{o['missed']:,}", "not in the queue", "missed", "bad"),
                  tile("Value stopped", money(o["stopped"]), "fraud value in the queue", "caught", "good"), tile("Value still lost", money(o["lost"]), "fraud value not reviewed", "money", "bad"),
@@ -583,7 +588,7 @@ def create_app(dataset="synthetic", use_cache=True):
         st = [status(v) for v in t["mean"]]
         f3 = go.Figure(go.Bar(y=[nice(i) for i in t.index], x=t["mean"], orientation="h",
                               marker_color=[c for c, _ in st], textposition="outside", cliponaxis=False,
-                              text=[f"{v:.0%} {w}" for v, (_, w) in zip(t["mean"], st)],
+                              text=[f"{share_text(v)} {w}" for v, (_, w) in zip(t["mean"], st)],
                               customdata=t[["sum", "size"]].to_numpy(),
                               hovertemplate="%{y}<br>%{customdata[0]:,} of %{customdata[1]:,} caught<extra></extra>"))
         f3.update_yaxes(ticksuffix="  ")
@@ -596,8 +601,8 @@ def create_app(dataset="synthetic", use_cache=True):
         says = insights(
             ("trend", f"The next {step} reviews would find {extra} more fraud{'' if extra == 1 else 's'}",
              "Compare that with the cost of the extra hours before widening the queue."),
-            ("alert", f"Weakest spot: {nice(weak)}, {t['mean'][weak]:.0%} caught",
-             f"{int(t['size'][weak] - t['sum'][weak]):,} of {int(t['size'][weak]):,} cases get through."),
+            ("alert", f"Weakest spot: {nice(weak)}, {share_text(t['mean'][weak])} caught",
+             f"{int(t['size'][weak] - t['sum'][weak]):,} of {int(t['size'][weak]):,} cases missed."),
             ("clock", f"{money(o['stopped'] / hours)} of fraud stopped per review hour",
              f"An average over all {hours:,.0f} hours, at {CASES_PER_HOUR} cases an hour."))
         return tiles, says, f1, f2, f3
